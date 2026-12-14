@@ -6,6 +6,8 @@
 
 **Exclusivo para Binance Spot · Android · iOS · Terminal/CLI · Python core — paper trading com leitura de gráfico explicável**
 
+**[▶ Abrir a página de apresentação no navegador](https://novastra-labs.github.io/binance-trading-bot/)**
+
 [![CI](https://github.com/DevJosueflores/binance-trading-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/DevJosueflores/binance-trading-bot/actions/workflows/ci.yml)
 ![Paper first](https://img.shields.io/badge/modo-paper%20(simula%C3%A7%C3%A3o)-10b981)
 ![Sem ordem real](https://img.shields.io/badge/ordem%20real-bloqueada-334155)
