@@ -6,10 +6,11 @@ sem WebView e sem dependências) do bot.
 ## Interface
 
 - **Menu inferior nativo** com 4 telas, nesta ordem:
-  **Início** (equity, PnL, progresso da meta, sinal resumido e mini-gráfico),
-  **Gráfico** (equity × preço ao vivo em canvas, indicadores e decisão
-  explicável), **Operar** (ligar/parar, kill switch, posição e histórico) e
-  **Ajustes** (tema, valores e API).
+  **Início funcional ao abrir** (equity, gráfico ao vivo, botão gigante
+  **INICIAR OPERAÇÃO**, **PAUSAR**, API Key/Secret + testar conexão e
+  valores editáveis), **Gráfico** (indicadores e decisão explicável),
+  **Operar** (posição e histórico) e **Ajustes** (tema e segurança).
+  Sem tela de apresentação e sem link de repositório no app.
 - **Tema Noite/Dia persistente** (SharedPreferences): Noite em grafite escuro,
   Dia em branco pérola; identidade platina + esmeralda, sem dourado.
 - Visual 3D luxuoso: fundo com gradiente, cards arredondados com borda clara
@@ -27,7 +28,7 @@ sem WebView e sem dependências) do bot.
   score e os motivos de cada decisão.
 - O bot controla compra/venda **somente em paper** (simulação): compra com
   score ≥ 30; vende com score ≤ −20, stop de −1,5% ou realização de +3%.
-- **Ligar/parar e kill switch** (para e liquida a posição paper).
+- **INICIAR OPERAÇÃO / PAUSAR na primeira tela e kill switch** (para e liquida a posição paper).
 - **Travas**: para ao atingir o objetivo, a perda máxima ou drawdown de
   10% do pico.
 - Sem alavancagem, sem ordem manual e **nenhuma ordem real** é enviada.

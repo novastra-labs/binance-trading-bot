@@ -23,7 +23,7 @@ final class BotEngine: ObservableObject {
     @Published var equity = 20.0
     @Published var signal = "AGUARDAR"
     @Published var score = 0.0
-    @Published var reasons: [String] = ["Toque em Ligar o bot para começar (paper)."]
+    @Published var reasons: [String] = ["Toque em INICIAR OPERAÇÃO para começar (paper)."]
     @Published var status = "Pausado · paper"
     @Published var points: [EquityPoint] = []
     @Published var log: [String] = []
@@ -65,7 +65,7 @@ final class BotEngine: ObservableObject {
         equity = startingBalance; peak = startingBalance
         points = []; log = []
         signal = "AGUARDAR"; score = 0
-        reasons = ["Toque em Ligar o bot para começar (paper)."]
+        reasons = ["Toque em INICIAR OPERAÇÃO para começar (paper)."]
         lastTick = nil
         status = "Configuração aplicada · paper"
     }
@@ -73,7 +73,7 @@ final class BotEngine: ObservableObject {
     func start() {
         guard !running else { return }
         guard startingBalance > 0, targetEquity > startingBalance else {
-            status = "Ajuste arrancada e objetivo na aba Ajustes antes de ligar."
+            status = "Ajuste arrancada e objetivo na primeira tela antes de iniciar."
             return
         }
         running = true

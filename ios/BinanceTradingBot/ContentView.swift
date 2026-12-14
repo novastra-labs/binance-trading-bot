@@ -116,7 +116,10 @@ struct ContentView: View {
         screen("Início") {
             headerCard
             summaryCard
+            miniChartCard
             controlsCard
+            apiCard
+            configCard
             signalSummaryCard
         }
     }
@@ -198,16 +201,52 @@ struct ContentView: View {
         }
     }
 
+    private var miniChartCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Gráfico ao vivo · \(bot.symbol)").font(.headline)
+                    Spacer()
+                    paperBadge
+                }
+                if bot.points.count > 1 {
+                    Chart(bot.points) { point in
+                        AreaMark(x: .value("Hora", point.date),
+                                 y: .value("Patrimônio", point.equity))
+                        .foregroundStyle(LinearGradient(
+                            colors: [palette.emerald.opacity(0.35), palette.emerald.opacity(0.02)],
+                            startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.catmullRom)
+                        LineMark(x: .value("Hora", point.date),
+                                 y: .value("Patrimônio", point.equity))
+                        .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .interpolationMethod(.catmullRom)
+                    }
+                    .frame(height: 150)
+                } else {
+                    Text(bot.price > 0
+                         ? "Preço real: \(money(bot.price)). Toque em INICIAR OPERAÇÃO para ver a curva ao vivo."
+                         : "Aguardando preço real da Binance… Toque em INICIAR OPERAÇÃO para operar em paper.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .center)
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+    }
+
     private var controlsCard: some View {
         card {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Controle do bot").font(.headline)
+                Text("Operação (paper)").font(.headline)
+                primaryButton(bot.running ? "PAUSAR" : "INICIAR OPERAÇÃO",
+                              icon: bot.running ? "pause.fill" : "play.fill") {
+                    bot.running ? bot.stop() : bot.start()
+                }
                 HStack(spacing: 12) {
-                    primaryButton(bot.running ? "Parar o bot" : "Ligar o bot",
-                                  icon: bot.running ? "stop.fill" : "play.fill") {
-                        bot.running ? bot.stop() : bot.start()
-                    }
-                    dangerButton("Kill switch", icon: "power") { bot.killSwitch() }
+                    secondaryButton("PAUSAR", icon: "pause.fill") { bot.stop() }
+                    dangerButton("Parar e liquidar", icon: "power") { bot.killSwitch() }
                 }
                 Text("O bot compra e vende sozinho, somente em simulação (paper), com preços reais públicos da Binance. Nenhuma ordem real é enviada.")
                     .font(.caption).foregroundStyle(palette.secondary)
@@ -232,7 +271,7 @@ struct ContentView: View {
                 if let first = bot.reasons.first {
                     Text(first).font(.caption).foregroundStyle(palette.secondary)
                 }
-                Text("Detalhes e motivos na aba Operar.")
+                Text("API e valores editáveis ficam na primeira tela (Início).")
                     .font(.caption).foregroundStyle(palette.secondary)
             }
         }
@@ -449,8 +488,6 @@ struct ContentView: View {
     private var ajustesTab: some View {
         screen("Ajustes") {
             themeCard
-            configCard
-            apiCard
             safetyCard
         }
     }

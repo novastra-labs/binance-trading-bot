@@ -60,7 +60,8 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * Binance Trading Bot (Android nativo, arquivo único, sem WebView).
  *
- * - 4 telas com menu inferior nativo: Início / Gráfico / Operar / Ajustes.
+ * - Primeira tela funcional ao abrir: gráfico, API, valores editáveis e
+ *   INICIAR OPERAÇÃO/PAUSAR. Menu inferior: Início / Gráfico / Operar / Ajustes.
  * - Tema Noite (grafite escuro) / Dia (branco pérola), platina + esmeralda,
  *   persistente em SharedPreferences.
  * - Paper somente: preços reais públicos da Binance, compra/venda simuladas
@@ -95,7 +96,7 @@ public class MainActivity extends Activity {
             statsTv, posTv, operStatus, logView, apiHintTv;
     private ProgressBar progressBar;
     private ChartView chart, miniChart;
-    private Button btnToggleHome, btnToggle;
+    private Button btnToggleHome, btnToggle, btnPauseHome, btnPause;
     private EditText inStart, inTarget, inLoss, inKey, inSecret;
 
     // Estado do bot (paper, em memória)
@@ -105,7 +106,7 @@ public class MainActivity extends Activity {
     private final List<Double> equityHist = new ArrayList<>();
     private final List<Double> priceHist = new ArrayList<>();
     private final StringBuilder logBuf = new StringBuilder();
-    private String lastNote = "Parado. Configure e ligue o bot.";
+    private String lastNote = "Parado. API opcional: toque em INICIAR OPERAÇÃO.";
 
     // Último sinal calculado (explicável)
     private boolean hasData = false;
@@ -341,10 +342,10 @@ public class MainActivity extends Activity {
         FrameLayout content = new FrameLayout(this);
         content.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        screens[0] = buildHome();
+        screens[0] = buildHome(keepStart, keepTarget, keepLoss);
         screens[1] = buildChartScreen();
         screens[2] = buildTradeScreen();
-        screens[3] = buildSettings(keepStart, keepTarget, keepLoss);
+        screens[3] = buildSettings();
         for (View s : screens) content.addView(s);
         root.addView(content);
 
@@ -460,7 +461,7 @@ public class MainActivity extends Activity {
     }
 
     // ----------------------------------------------------------------- telas
-    private View buildHome() {
+    private View buildHome(String keepStart, String keepTarget, String keepLoss) {
         LinearLayout col = new LinearLayout(this);
 
         LinearLayout hero = card();
@@ -481,23 +482,8 @@ public class MainActivity extends Activity {
         hero.addView(metaTv);
         col.addView(hero);
 
-        LinearLayout now = card();
-        now.addView(cardTitle("Agora"));
-        statusHome = tv("", 15, cText, false);
-        now.addView(statusHome);
-        btnToggleHome = primaryButton(running ? "Parar o bot" : "Ligar o bot");
-        btnToggleHome.setOnClickListener(v -> toggle());
-        now.addView(btnToggleHome);
-        col.addView(now);
-
-        LinearLayout brain = card();
-        brain.addView(cardTitle("Cérebro do bot"));
-        signalHome = tv("", 15, cText, false);
-        brain.addView(signalHome);
-        col.addView(brain);
-
         LinearLayout chartCard = card();
-        chartCard.addView(cardTitle("Gráfico ao vivo"));
+        chartCard.addView(cardTitle("Gráfico ao vivo · BTC/USDT"));
         miniChart = new ChartView();
         miniChart.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
         chartCard.addView(miniChart);
@@ -505,7 +491,86 @@ public class MainActivity extends Activity {
                 12, cMuted, false));
         col.addView(chartCard);
 
+        LinearLayout now = card();
+        now.addView(cardTitle("Operação (paper)"));
+        statusHome = tv("", 15, cText, false);
+        now.addView(statusHome);
+        btnToggleHome = primaryButton(running ? "PAUSAR" : "INICIAR OPERAÇÃO");
+        btnToggleHome.setTextSize(20);
+        btnToggleHome.setPadding(dp(16), dp(18), dp(16), dp(18));
+        btnToggleHome.setOnClickListener(v -> toggle());
+        now.addView(btnToggleHome);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        btnPauseHome = secondaryButton("PAUSAR");
+        btnPauseHome.setOnClickListener(v -> { if (running) toggle(); });
+        Button killHome = dangerButton("Parar e liquidar");
+        killHome.setOnClickListener(v -> stopBot("Parado: posição paper liquidada."));
+        for (Button b : new Button[]{btnPauseHome, killHome}) {
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            bp.leftMargin = dp(3); bp.rightMargin = dp(3);
+            b.setLayoutParams(bp);
+            row.addView(b);
+        }
+        now.addView(row);
+        col.addView(now);
+
+        col.addView(buildApiCard());
+        col.addView(buildConfigCard(keepStart, keepTarget, keepLoss));
+
+        LinearLayout brain = card();
+        brain.addView(cardTitle("Cérebro do bot"));
+        signalHome = tv("", 15, cText, false);
+        brain.addView(signalHome);
+        col.addView(brain);
+
         return screen(col);
+    }
+
+    private View buildConfigCard(String keepStart, String keepTarget, String keepLoss) {
+        LinearLayout cfg = card();
+        cfg.addView(cardTitle("Valores editáveis"));
+        cfg.addView(label("Valor de arrancada (USDT)"));
+        inStart = input(keepStart != null ? keepStart : trimNum(startBal), "Ex.: 20", true, false);
+        cfg.addView(inStart);
+        cfg.addView(label("Valor objetivo (USDT)"));
+        inTarget = input(keepTarget != null ? keepTarget : trimNum(target), "Ex.: 200", true, false);
+        cfg.addView(inTarget);
+        cfg.addView(label("Perda total máxima (USDT)"));
+        inLoss = input(keepLoss != null ? keepLoss : trimNum(maxLoss), "Ex.: 5", true, false);
+        cfg.addView(inLoss);
+        Button apply = primaryButton("Aplicar e reiniciar paper");
+        apply.setOnClickListener(v -> applyConfig());
+        cfg.addView(apply);
+        cfg.addView(tv("Valores configuráveis e salvos. Aplicar reinicia a "
+                + "simulação a partir da arrancada.", 13, cMuted, false));
+        return cfg;
+    }
+
+    private View buildApiCard() {
+        LinearLayout api = card();
+        api.addView(cardTitle("API Binance — Spot, sem saque"));
+        apiHintTv = tv("", 13, cMuted, false);
+        api.addView(apiHintTv);
+        api.addView(label("API Key (Spot, sem permissão de saque)"));
+        inKey = input("", "API Key", false, false);
+        api.addView(inKey);
+        api.addView(label("API Secret"));
+        inSecret = input("", "API Secret", false, true);
+        api.addView(inSecret);
+        Button test = primaryButton("Salvar criptografado e testar conexão");
+        test.setOnClickListener(v -> testConnection());
+        api.addView(test);
+        Button wipe = dangerButton("Apagar chaves salvas");
+        wipe.setOnClickListener(v -> deleteSavedKeys());
+        api.addView(wipe);
+        api.addView(tv("Opcional para operar em paper. O teste faz apenas uma leitura "
+                + "assinada da conta: nenhuma ordem real é enviada. Nunca informe "
+                + "login/senha da Binance. Key e secret são criptografados com "
+                + "AES/GCM (Android Keystore); o secret salvo nunca aparece na tela.",
+                13, cMuted, false));
+        return api;
     }
 
     private View buildChartScreen() {
@@ -543,9 +608,14 @@ public class MainActivity extends Activity {
         control.addView(cardTitle("Controle do bot (paper)"));
         operStatus = tv("", 15, cText, false);
         control.addView(operStatus);
-        btnToggle = primaryButton(running ? "Parar o bot" : "Ligar o bot");
+        btnToggle = primaryButton(running ? "PAUSAR" : "INICIAR OPERAÇÃO");
+        btnToggle.setTextSize(20);
+        btnToggle.setPadding(dp(16), dp(18), dp(16), dp(18));
         btnToggle.setOnClickListener(v -> toggle());
         control.addView(btnToggle);
+        btnPause = secondaryButton("PAUSAR");
+        btnPause.setOnClickListener(v -> { if (running) toggle(); });
+        control.addView(btnPause);
         Button kill = dangerButton("Kill switch — parar e liquidar paper");
         kill.setOnClickListener(v -> stopBot("Kill switch acionado: posição paper liquidada."));
         control.addView(kill);
@@ -579,7 +649,7 @@ public class MainActivity extends Activity {
         return screen(col);
     }
 
-    private View buildSettings(String keepStart, String keepTarget, String keepLoss) {
+    private View buildSettings() {
         LinearLayout col = new LinearLayout(this);
 
         LinearLayout theme = card();
@@ -603,47 +673,6 @@ public class MainActivity extends Activity {
         theme.addView(tv("Noite: grafite escuro. Dia: branco pérola. "
                 + "A escolha fica salva no aparelho.", 13, cMuted, false));
         col.addView(theme);
-
-        LinearLayout cfg = card();
-        cfg.addView(cardTitle("Arrancada, objetivo e perda"));
-        cfg.addView(label("Valor de arrancada (USDT)"));
-        inStart = input(keepStart != null ? keepStart : trimNum(startBal), "Ex.: 20", true, false);
-        cfg.addView(inStart);
-        cfg.addView(label("Valor objetivo (USDT)"));
-        inTarget = input(keepTarget != null ? keepTarget : trimNum(target), "Ex.: 200", true, false);
-        cfg.addView(inTarget);
-        cfg.addView(label("Perda total máxima (USDT)"));
-        inLoss = input(keepLoss != null ? keepLoss : trimNum(maxLoss), "Ex.: 5", true, false);
-        cfg.addView(inLoss);
-        Button apply = primaryButton("Aplicar e reiniciar paper");
-        apply.setOnClickListener(v -> applyConfig());
-        cfg.addView(apply);
-        cfg.addView(tv("Valores configuráveis e salvos. Aplicar reinicia a "
-                + "simulação a partir da arrancada.", 13, cMuted, false));
-        col.addView(cfg);
-
-        LinearLayout api = card();
-        api.addView(cardTitle("API Binance — somente leitura"));
-        apiHintTv = tv("", 13, cMuted, false);
-        api.addView(apiHintTv);
-        api.addView(label("API Key (Spot, sem permissão de saque)"));
-        inKey = input("", "API Key", false, false); // nunca exibe a chave salva
-        api.addView(inKey);
-        api.addView(label("API Secret"));
-        inSecret = input("", "API Secret", false, true); // vazio/mascarado, nunca exibe o salvo
-        api.addView(inSecret);
-        Button test = primaryButton("Salvar criptografado e testar (leitura)");
-        test.setOnClickListener(v -> testConnection());
-        api.addView(test);
-        Button wipe = dangerButton("Apagar chaves salvas");
-        wipe.setOnClickListener(v -> deleteSavedKeys());
-        api.addView(wipe);
-        api.addView(tv("O teste faz apenas uma leitura assinada da conta: "
-                + "nenhuma ordem é enviada. Nunca informe login/senha da Binance. "
-                + "Key e secret são criptografados com AES/GCM (Android Keystore) "
-                + "antes de serem salvos; o secret salvo nunca aparece na tela.",
-                13, cMuted, false));
-        col.addView(api);
 
         LinearLayout safety = card();
         safety.addView(cardTitle("Segurança"));
@@ -724,9 +753,17 @@ public class MainActivity extends Activity {
 
         operStatus.setText((running ? "Bot ligado — operando somente em paper."
                 : "Bot parado.") + "\n" + note);
-        String toggleText = running ? "Parar o bot" : "Ligar o bot";
+        String toggleText = running ? "PAUSAR" : "INICIAR OPERAÇÃO";
         btnToggle.setText(toggleText);
         btnToggleHome.setText(toggleText);
+        if (btnPauseHome != null) {
+            btnPauseHome.setEnabled(running);
+            btnPauseHome.setAlpha(running ? 1f : 0.45f);
+        }
+        if (btnPause != null) {
+            btnPause.setEnabled(running);
+            btnPause.setAlpha(running ? 1f : 0.45f);
+        }
         logView.setText(logBuf.length() == 0 ? "Sem eventos ainda." : logBuf.toString());
         if (chart != null) chart.invalidate();
         if (miniChart != null) miniChart.invalidate();

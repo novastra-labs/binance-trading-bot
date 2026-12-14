@@ -9,14 +9,15 @@ platina/esmeralda no cabeçalho e como ícone do app (1024×1024).
 - **Tema Noite/Dia** persistente (`@AppStorage` + `preferredColorScheme`):
   Noite em grafite escuro, Dia em branco pérola. Troque no botão do
   cabeçalho ou em Ajustes — a escolha fica salva.
-- **Início:** patrimônio, PnL, % da meta, barra de progresso
-  arrancada → objetivo, ligar/parar e kill switch.
+- **Início funcional ao abrir:** patrimônio, PnL, gráfico ao vivo,
+  botão gigante **INICIAR OPERAÇÃO**, **PAUSAR**, API Key/Secret +
+  testar conexão e valores editáveis (arrancada/objetivo/perda/drawdown).
+  Sem tela de apresentação e sem link de repositório no app.
 - **Gráfico:** curva ao vivo (Swift Charts) de patrimônio ou preço,
   só com dados reais públicos da Binance.
 - **Operar:** decisão explicável (sinal, score e motivos — EMA 9/21/50,
   RSI 14, suporte/resistência), posição paper, stops/travas e histórico.
-- **Ajustes:** arrancada, objetivo, perda total máxima e drawdown
-  configuráveis (padrão **20 → 200 USDT**, só exemplo), tema e API.
+- **Ajustes:** tema e segurança. Valores e API ficam na primeira tela.
 
 > **Paper somente.** O bot compra e vende sozinho **em simulação**,
 > com preços reais públicos. **Nenhuma ordem real é enviada pelo app**,
