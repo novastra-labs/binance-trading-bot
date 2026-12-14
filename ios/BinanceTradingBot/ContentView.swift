@@ -99,8 +99,8 @@ struct ContentView: View {
                     VStack(spacing: 6) {
                         Image("Logo").resizable().scaledToFill()
                             .frame(width: 64, height: 64)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(palette.cardStroke, lineWidth: 1.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.cardStroke, lineWidth: 1.2))
                             .shadow(color: palette.shadow, radius: 8, x: 0, y: 5)
                         Text(title).font(.system(size: 30, weight: .bold))
                         Text("Binance Trading Bot · paper · preços reais")

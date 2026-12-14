@@ -386,7 +386,7 @@ public class MainActivity extends Activity {
         logo.setClipToOutline(true);
         logo.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(28));
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
             }
         });
         logo.setElevation(dp(6));
