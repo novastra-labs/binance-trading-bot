@@ -54,3 +54,13 @@ platina/esmeralda no cabeçalho e como ícone do app (1024×1024).
   instale direto no iPhone — qualquer “IPA pronto” sem isso seria falso.
 - Com o Xcode aberto e seu Apple ID selecionado, instalar no seu
   próprio iPhone leva poucos minutos (passo a passo no INSTALL).
+
+## Atualização 2026-12-14
+
+- Topo só com a logo oficial (sem título da seção; nomes ficam na barra inferior).
+- Gráfico detalhado: preço, EMA 9/21, timeframes 1m–1d, variação,
+  RSI/MACD/volume/suporte/resistência e sinal explicável.
+- Operar estendido: estratégia (score mínimo), teto/tamanho da posição,
+  limites da sessão e máximo de operações, além de controle/risco/stop/take.
+- Ajustes: busca de outros tokens USDT da Binance + watchlist, liberadas
+  somente depois de salvar a API; par ativo alimenta gráfico e paper.

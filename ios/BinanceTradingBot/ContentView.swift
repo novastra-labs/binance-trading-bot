@@ -70,6 +70,7 @@ struct ContentView: View {
     @State private var apiSecretInput = ""
     @State private var hasSavedKey = !Keychain.load(account: "apiKey").isEmpty
     @State private var hasSavedSecret = !Keychain.load(account: "apiSecret").isEmpty
+    @State private var symbolSearch = ""
 
     private var isDark: Bool { themeMode != "dia" }
     private var palette: Palette { Palette(dark: isDark) }
@@ -102,9 +103,6 @@ struct ContentView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.cardStroke, lineWidth: 1.2))
                             .shadow(color: palette.shadow, radius: 8, x: 0, y: 5)
-                        Text(title).font(.system(size: 30, weight: .bold))
-                        Text("Binance Trading Bot · paper · preços reais")
-                            .font(.caption).foregroundStyle(palette.secondary)
                     }
                     content()
                 }
@@ -113,8 +111,7 @@ struct ContentView: View {
             }
             .background(palette.background.ignoresSafeArea())
             .foregroundStyle(palette.text)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarHidden(true)
         }
     }
 
@@ -185,63 +182,92 @@ struct ContentView: View {
 
     // MARK: - Gráfico
 
+
     private var graficoTab: some View {
         screen("Gráfico") {
             card {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Gráfico ao vivo").font(.headline)
-                        Spacer()
-                        ForEach([("1H", "1m"), ("24H", "15m"), ("7D", "1h"), ("30D", "4h")], id: \.0) { label, interval in
-                            Button(label) {
+                    Text(bot.symbol).font(.title3.bold())
+                    Text(bot.price > 0
+                         ? "\(money(bot.price))  (\(bot.changePct >= 0 ? "+" : "")\(String(format: "%.2f", bot.changePct))% no período)"
+                         : "aguardando preço real…")
+                        .font(.headline)
+                        .foregroundStyle(bot.changePct >= 0 ? palette.emerald : palette.danger)
+                    HStack(spacing: 6) {
+                        ForEach(["1m", "5m", "15m", "1h", "4h", "1d"], id: \.self) { interval in
+                            Button(interval) {
                                 bot.klineInterval = interval
                                 Task { await bot.tick() }
                             }
                             .font(.caption.bold())
-                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
                             .background(Capsule().fill(bot.klineInterval == interval
                                 ? palette.emerald.opacity(0.25) : palette.fieldFill))
                             .foregroundStyle(bot.klineInterval == interval ? palette.emerald : palette.secondary)
                         }
                     }
-                    Text("\(bot.symbol) · \(bot.price > 0 ? money(bot.price) : "aguardando preço real…")")
-                        .font(.caption).foregroundStyle(palette.secondary)
-                    if bot.points.count > 1 {
-                        Chart(bot.points) { point in
-                            AreaMark(x: .value("Hora", point.date),
-                                     y: .value("Patrimônio", point.equity))
+                    if bot.candles.count > 1 {
+                        Chart(bot.candles) { point in
+                            AreaMark(x: .value("Candle", point.index),
+                                     y: .value("Preço", point.close))
                             .foregroundStyle(LinearGradient(
                                 colors: [palette.emerald.opacity(0.35), palette.emerald.opacity(0.02)],
                                 startPoint: .top, endPoint: .bottom))
-                            .interpolationMethod(.catmullRom)
-                            LineMark(x: .value("Hora", point.date),
-                                     y: .value("Patrimônio", point.equity))
-                            .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
+                            LineMark(x: .value("Candle", point.index),
+                                     y: .value("Preço", point.close))
+                            .foregroundStyle(bot.changePct >= 0 ? palette.emerald : palette.danger)
                             .lineStyle(StrokeStyle(lineWidth: 2.5))
-                            .interpolationMethod(.catmullRom)
-                            if let last = bot.points.last {
-                                PointMark(x: .value("Hora", last.date),
-                                          y: .value("Patrimônio", last.equity))
-                                .foregroundStyle(palette.emerald).symbolSize(90)
-                            }
+                            LineMark(x: .value("Candle", point.index),
+                                     y: .value("EMA 9", point.ema9))
+                            .foregroundStyle(palette.platinum)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            LineMark(x: .value("Candle", point.index),
+                                     y: .value("EMA 21", point.ema21))
+                            .foregroundStyle(palette.platinum.opacity(0.6))
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                         }
-                        .frame(height: 230)
-                    } else {
-                        Text("Toque em Ligar para ver a curva ao vivo com dados reais da Binance.")
+                        .frame(height: 260)
+                        Text("Preço (esmeralda) · EMA 9 (platina) · EMA 21 (tracejado)")
                             .font(.caption).foregroundStyle(palette.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
-                            .multilineTextAlignment(.center)
+                    } else {
+                        Text("Carregando candles reais da Binance…")
+                            .font(.caption).foregroundStyle(palette.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 180, alignment: .center)
                     }
                 }
             }
             card {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Sinal").font(.headline)
+                    Text("Indicadores detalhados").font(.headline)
+                    HStack(alignment: .top, spacing: 12) {
+                        metric("EMA 9", money(bot.ema9Value))
+                        metric("EMA 21", money(bot.ema21Value))
+                        metric("EMA 50", money(bot.ema50Value))
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        metric("RSI (14)", String(format: "%.1f", bot.rsiValue))
+                        metric("MACD", String(format: "%.2f", bot.macdValue))
+                        metric("Histograma", String(format: "%.2f", bot.macdHist))
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        metric("Volume", String(format: "%.0f", bot.volumeNow))
+                        metric("Vol. médio", String(format: "%.0f", bot.volumeAvg))
+                        metric("Score", String(format: "%+.0f", bot.score))
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        metric("Suporte", money(bot.supportValue))
+                        metric("Resistência", money(bot.resistanceValue))
+                        metric("Timeframe", bot.klineInterval)
+                    }
+                }
+            }
+            card {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Sinal e decisão").font(.headline)
                     Text(bot.signal).font(.title2.bold()).foregroundStyle(signalColor)
                     Text("Confiança: \(String(format: "%.0f", bot.confidencePct))% · Tendência: \(bot.trendLabel)")
                         .font(.subheadline)
-                    Text("RSI: \(String(format: "%.1f", bot.rsiValue)) · MACD: \(String(format: "%.2f", bot.macdValue)) (\(bot.macdValue >= 0 ? "alta" : "baixa"))")
-                        .font(.subheadline).foregroundStyle(palette.secondary)
                     ForEach(Array(bot.reasons.enumerated()), id: \.offset) { _, reason in
                         Text("• \(reason)").font(.caption).foregroundStyle(palette.secondary)
                     }
@@ -290,6 +316,30 @@ struct ContentView: View {
                     numberField("Stop Loss (% da entrada)", $bot.stopLossPct)
                     numberField("Take Profit (% da entrada)", $bot.takeProfitPct)
                     Text("Valores aplicados na próxima avaliação do bot.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+            card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Estratégia e tamanho da posição").font(.headline)
+                    Text("Par: \(bot.symbol) · timeframe \(bot.klineInterval) · confluência EMA 9/21/50 + RSI + MACD + suporte/resistência.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    numberField("Score mínimo p/ comprar", $bot.minBuyScore)
+                    numberField("Teto da posição (% caixa)", $bot.positionCapPct)
+                    Text("Tamanho da posição = risco ÷ stop, limitado ao teto acima.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+            card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Limites da sessão").font(.headline)
+                    HStack(alignment: .top, spacing: 12) {
+                        metric("Meta", money(bot.targetEquity))
+                        metric("Perda máx.", money(bot.maxTotalLoss))
+                        metric("Drawdown", "\(String(format: "%.0f", bot.maxDrawdownPct))%")
+                    }
+                    numberField("Máx. operações na sessão", $bot.maxTradesSession)
+                    Text("Operações: \(bot.tradesCount) · taxa simulada 0,1% · sem alavancagem.")
                         .font(.caption).foregroundStyle(palette.secondary)
                 }
             }
@@ -352,12 +402,57 @@ struct ContentView: View {
     private var ajustesTab: some View {
         screen("Ajustes") {
             themeCard
+            marketCard
             apiCard
             safetyCard
             card {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Versão do App").font(.headline)
                     Text("Binance Trading Bot · Início/Gráfico/Operar/Ajustes")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+        }
+    }
+
+
+    private var marketCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Mercado · tokens da Binance").font(.headline)
+                if hasSavedKey && hasSavedSecret {
+                    Text("Par ativo: \(bot.symbol). Busque qualquer token com par USDT, não só os pré-marcados.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    HStack(spacing: 10) {
+                        TextField("Buscar token (SOL, PEPE, LINK…)", text: $symbolSearch)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.characters)
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(palette.fieldFill))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(palette.platinum.opacity(0.35), lineWidth: 1))
+                        Button("Buscar") { Task { await bot.searchSymbols(symbolSearch) } }
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(palette.emerald))
+                    }
+                    if !bot.marketStatus.isEmpty {
+                        Text(bot.marketStatus).font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    ForEach(bot.searchResults, id: \.self) { sym in
+                        secondaryButton(sym + (sym == bot.symbol ? "  ● ativo" : ""),
+                                        icon: "chart.line.uptrend.xyaxis") { bot.setSymbol(sym) }
+                    }
+                    Text("Watchlist").font(.subheadline.bold())
+                    ForEach(bot.watchlist, id: \.self) { sym in
+                        secondaryButton(sym + (sym == bot.symbol ? "  ● ativo" : ""),
+                                        icon: "star.fill") { bot.setSymbol(sym) }
+                    }
+                } else {
+                    Text("🔒 Busca e escolha de outros tokens liberam depois de colocar a API abaixo e testar a conexão. Por enquanto o bot opera em paper no par padrão \(bot.symbol).")
                         .font(.caption).foregroundStyle(palette.secondary)
                 }
             }

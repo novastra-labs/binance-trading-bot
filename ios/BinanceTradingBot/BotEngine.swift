@@ -8,6 +8,15 @@ struct EquityPoint: Identifiable {
     let price: Double
 }
 
+struct CandlePoint: Identifiable {
+    let id = UUID()
+    let index: Int
+    let close: Double
+    let ema9: Double
+    let ema21: Double
+    let volume: Double
+}
+
 @MainActor
 final class BotEngine: ObservableObject {
     // Config (mesmos padrões do bot original)
@@ -19,7 +28,13 @@ final class BotEngine: ObservableObject {
     @Published var stopLossPct = 1.5
     @Published var takeProfitPct = 3.0
     @Published var klineInterval = "1m"
-    @Published var symbol = "BTCUSDT"
+    @Published var symbol = UserDefaults.standard.string(forKey: "symbol") ?? "BTCUSDT"
+    @Published var watchlist: [String] = (UserDefaults.standard.string(forKey: "watchlist") ?? "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT").split(separator: ",").map(String.init)
+    @Published var searchResults: [String] = []
+    @Published var marketStatus = ""
+    @Published var minBuyScore = 30.0
+    @Published var positionCapPct = 98.0
+    @Published var maxTradesSession = 50.0
 
     // Estado
     @Published var running = false
@@ -34,6 +49,16 @@ final class BotEngine: ObservableObject {
     @Published var connectionStatus = "Nenhuma chave testada."
     @Published private(set) var rsiValue = 50.0
     @Published private(set) var macdValue = 0.0
+    @Published private(set) var macdHist = 0.0
+    @Published private(set) var ema9Value = 0.0
+    @Published private(set) var ema21Value = 0.0
+    @Published private(set) var ema50Value = 0.0
+    @Published private(set) var supportValue = 0.0
+    @Published private(set) var resistanceValue = 0.0
+    @Published private(set) var changePct = 0.0
+    @Published private(set) var volumeNow = 0.0
+    @Published private(set) var volumeAvg = 0.0
+    @Published private(set) var candles: [CandlePoint] = []
     @Published private(set) var tradesCount = 0
     @Published private(set) var winsCount = 0
 
@@ -109,15 +134,57 @@ final class BotEngine: ObservableObject {
         status = "Kill switch acionado · parado"
     }
 
+    func setSymbol(_ sym: String) {
+        let clean = sym.uppercased().replacingOccurrences(of: "/", with: "").replacingOccurrences(of: "-", with: "")
+        guard !clean.isEmpty, clean != symbol else { return }
+        if qty > 0, price > 0 { sell(reason: "Troca de par") }
+        symbol = clean
+        UserDefaults.standard.set(clean, forKey: "symbol")
+        if !watchlist.contains(clean) {
+            watchlist.insert(clean, at: 0)
+            UserDefaults.standard.set(watchlist.joined(separator: ","), forKey: "watchlist")
+        }
+        candles = []; points = []; price = 0
+        status = "Par ativo: \(clean) · paper"
+        Task { await tick() }
+    }
+
+    /// Busca pares USDT reais na Binance (exchangeInfo público).
+    func searchSymbols(_ query: String) async {
+        let q = query.trimmingCharacters(in: .whitespaces).uppercased()
+        guard !q.isEmpty else { marketStatus = "Digite parte do símbolo, ex.: SOL, PEPE, LINK."; return }
+        marketStatus = "Buscando pares com \(q) na Binance…"
+        guard let url = URL(string: "https://data-api.binance.vision/api/v3/exchangeInfo"),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let arr = root["symbols"] as? [[String: Any]] else {
+            marketStatus = "Busca falhou. Tente de novo."
+            return
+        }
+        var found: [String] = []
+        for o in arr {
+            guard let sym = o["symbol"] as? String,
+                  (o["status"] as? String) == "TRADING",
+                  (o["quoteAsset"] as? String) == "USDT",
+                  sym.contains(q) else { continue }
+            found.append(sym)
+            if found.count >= 14 { break }
+        }
+        searchResults = found
+        marketStatus = found.isEmpty
+            ? "Nenhum par USDT ativo com \(q) na Binance."
+            : "Toque num par para ativar no gráfico e na operação paper:"
+    }
+
     func tick() async {
-        guard let closes = await fetchCloses(), closes.count >= 30,
-              let last = closes.last else {
+        guard let data = await fetchCandles(), data.closes.count >= 30,
+              let last = data.closes.last else {
             reasons = ["Sem dados de mercado agora; tentando de novo."]
             return
         }
         price = last
         lastTick = Date()
-        evaluate(closes: closes)
+        evaluate(closes: data.closes, volumes: data.volumes)
         equity = cash + qty * price
         peak = max(peak, equity)
         points.append(EquityPoint(date: Date(), equity: equity, price: price))
@@ -125,13 +192,26 @@ final class BotEngine: ObservableObject {
         checkGoalAndRisk()
     }
 
-    private func evaluate(closes: [Double]) {
+    private func evaluate(closes: [Double], volumes: [Double]) {
         let ema9 = ema(closes, 9), ema21 = ema(closes, 21), ema50 = ema(closes, 50)
         let r = rsi(closes, 14)
         rsiValue = r
+        ema9Value = ema9; ema21Value = ema21; ema50Value = ema50
         macdValue = ema(closes, 12) - ema(closes, 26)
+        let cut = Array(closes.dropLast(min(9, max(0, closes.count - 10))))
+        macdHist = macdValue - (ema(cut, 12) - ema(cut, 26))
+        changePct = (closes.first ?? price) > 0 ? (price / (closes.first ?? price) - 1) * 100 : 0
+        volumeNow = volumes.last ?? 0
+        volumeAvg = volumes.isEmpty ? 0 : volumes.reduce(0, +) / Double(volumes.count)
+        candles = closes.enumerated().map { i, c in
+            CandlePoint(index: i, close: c,
+                        ema9: ema(Array(closes.prefix(i + 1)), 9),
+                        ema21: ema(Array(closes.prefix(i + 1)), 21),
+                        volume: i < volumes.count ? volumes[i] : 0)
+        }
         let support = closes.suffix(50).min() ?? price
         let resistance = closes.suffix(50).max() ?? price
+        supportValue = support; resistanceValue = resistance
         var s = 0.0
         var why: [String] = []
         if ema9 > ema21 { s += 20; why.append("EMA 9 acima da EMA 21 (tendência de alta)") }
@@ -149,7 +229,7 @@ final class BotEngine: ObservableObject {
         reasons = why
 
         if qty == 0 {
-            if s >= 30 {
+            if s >= minBuyScore, Double(tradesCount) < maxTradesSession {
                 signal = "COMPRAR"
                 buy()
             } else { signal = "AGUARDAR" }
@@ -163,7 +243,7 @@ final class BotEngine: ObservableObject {
     }
 
     private func buy() {
-        let spend = min(cash * 0.98, equity * (riskPct / max(0.1, stopLossPct)))
+        let spend = min(cash * positionCapPct / 100, equity * (riskPct / max(0.1, stopLossPct)))
         guard spend > 1, price > 0 else { return }
         let fee = spend * 0.001
         qty = (spend - fee) / price
@@ -196,15 +276,19 @@ final class BotEngine: ObservableObject {
         }
     }
 
-    private func fetchCloses() async -> [Double]? {
-        let urlString = "https://data-api.binance.vision/api/v3/klines?symbol=\(symbol)&interval=\(klineInterval)&limit=120"
+    private func fetchCandles() async -> (closes: [Double], volumes: [Double])? {
+        let urlString = "https://data-api.binance.vision/api/v3/klines?symbol=\(symbol)&interval=\(klineInterval)&limit=200"
         guard let url = URL(string: urlString),
               let (data, _) = try? await URLSession.shared.data(from: url),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return nil }
-        return rows.compactMap { row in
-            guard row.count > 4, let close = row[4] as? String else { return nil }
-            return Double(close)
+        var closes: [Double] = []
+        var volumes: [Double] = []
+        for row in rows {
+            guard row.count > 5, let close = row[4] as? String, let c = Double(close) else { continue }
+            closes.append(c)
+            volumes.append(Double(row[5] as? String ?? "0") ?? 0)
         }
+        return (closes, volumes)
     }
 
     /// Teste de conexão assinado (somente leitura). Nenhuma ordem é enviada pelo app.

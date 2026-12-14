@@ -73,3 +73,13 @@ export PATH="$HOME/toolchain/jdk-17.0.21.1+2/bin:$PATH"  # ajuste ao seu JDK
 
 O `build.sh` compila recursos, Java e dex, faz zipalign, assina e verifica
 com `apksigner verify`, imprimindo tamanho e SHA-256 do APK.
+
+## Atualização 2026-12-14
+
+- Topo só com a logo oficial (sem título da seção; nomes ficam na barra inferior).
+- Gráfico detalhado: preço, EMA 9/21, volume, timeframes 1m–1d, variação,
+  RSI/MACD/suporte/resistência e sinal explicável.
+- Operar estendido: estratégia (score mínimo), teto/tamanho da posição,
+  limites da sessão e máximo de operações, além de controle/risco/stop/take.
+- Ajustes: busca de outros tokens USDT da Binance + watchlist, liberadas
+  somente depois de salvar/testar a API; par ativo alimenta gráfico e paper.
