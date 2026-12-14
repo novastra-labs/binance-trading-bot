@@ -32,6 +32,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -71,8 +72,10 @@ import javax.crypto.spec.SecretKeySpec;
  *   o secret salvo nunca é exibido. Sem senha da Binance.
  */
 public class MainActivity extends Activity {
-    private static final String KL =
-            "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=120";
+    private String klinesUrl() {
+        return "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="
+                + klineInterval + "&limit=120";
+    }
     private static final String KEY_ALIAS = "binance_bot_api_keys";
     private static final String[] TAB_ICONS = {"⌂", "↗", "◉", "⚙"};
     private static final String[] TAB_LABELS = {"Início", "Gráfico", "Operar", "Ajustes"};
@@ -93,11 +96,14 @@ public class MainActivity extends Activity {
 
     // Views atualizadas em refresh()
     private TextView equityTv, pnlTv, metaTv, statusHome, signalHome, signalFull,
-            statsTv, posTv, operStatus, logView, apiHintTv;
+            statsTv, posTv, operStatus, logView, apiHintTv, screenTitleTv,
+            patrimonioTv, arrancadaTv, objetivoTv, progressoTv, sinalTv,
+            riscoTv, controleTv, versaoTv;
+    private SeekBar riscoBar;
     private ProgressBar progressBar;
     private ChartView chart, miniChart;
     private Button btnToggleHome, btnToggle, btnPauseHome, btnPause;
-    private EditText inStart, inTarget, inLoss, inKey, inSecret;
+    private EditText inStart, inTarget, inLoss, inKey, inSecret, inStop, inTp;
 
     // Estado do bot (paper, em memória)
     private boolean running = false, inPosition = false, fetching = false, scheduled = false;
@@ -113,7 +119,10 @@ public class MainActivity extends Activity {
     private String signalAction = "AGUARDAR";
     private String signalReasons = "Aguardando dados reais de mercado…";
     private int signalScore = 0;
-    private double ema9, ema21, ema50, rsiVal, support, resistance;
+    private double ema9, ema21, ema50, rsiVal, support, resistance, macdVal;
+    private double riskPct = 2.5, stopPct = 1.5, tpPct = 3.0;
+    private int tradesCount = 0, winsCount = 0;
+    private String klineInterval = "1m";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -122,6 +131,9 @@ public class MainActivity extends Activity {
         startBal = prefs.getFloat("start", 20f);
         target = prefs.getFloat("target", 200f);
         maxLoss = prefs.getFloat("loss", 5f);
+        riskPct = prefs.getFloat("risk_pct", 2.5f);
+        stopPct = prefs.getFloat("stop_pct", 1.5f);
+        tpPct = prefs.getFloat("tp_pct", 3.0f);
         cash = startBal;
         peak = startBal;
         migrateLegacyPlaintextKeys();
@@ -363,10 +375,9 @@ public class MainActivity extends Activity {
 
     private View buildHeader() {
         LinearLayout h = new LinearLayout(this);
-        h.setOrientation(LinearLayout.HORIZONTAL);
-        h.setGravity(Gravity.CENTER_VERTICAL);
-        h.setPadding(dp(18), dp(14), dp(18), dp(8));
-
+        h.setOrientation(LinearLayout.VERTICAL);
+        h.setGravity(Gravity.CENTER_HORIZONTAL);
+        h.setPadding(dp(18), dp(16), dp(18), dp(4));
         ImageView logo = new ImageView(this);
         int logoId = getResources().getIdentifier("logo", "drawable", getPackageName());
         if (logoId != 0) logo.setImageResource(logoId);
@@ -375,40 +386,20 @@ public class MainActivity extends Activity {
         logo.setClipToOutline(true);
         logo.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(28));
             }
         });
         logo.setElevation(dp(6));
-        LinearLayout.LayoutParams logoLp = lp(dp(56), dp(56));
-        logoLp.rightMargin = dp(14);
-        logo.setLayoutParams(logoLp);
+        logo.setLayoutParams(lp(dp(64), dp(64)));
         h.addView(logo);
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        titles.addView(tv("Binance Trading Bot", 20, cText, true));
-        titles.addView(tv("Paper · preços reais · sem ordem real", 12.5f, cMuted, false));
-        TextView chip = tv("PAPER", 11, cEmerald, true);
-        chip.setLetterSpacing(0.18f);
-        chip.setPadding(dp(10), dp(3), dp(10), dp(3));
-        chip.setBackground(grad(Color.argb(36, 16, 185, 129),
-                Color.argb(36, 16, 185, 129), 999, Color.argb(120, 16, 185, 129)));
-        LinearLayout.LayoutParams chipLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = dp(5);
-        chip.setLayoutParams(chipLp);
-        titles.addView(chip);
-        h.addView(titles);
-
-        Button themeBtn = secondaryButton(nightTheme ? "☀ Dia" : "☾ Noite");
-        themeBtn.setTextSize(13);
-        themeBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        themeBtn.setLayoutParams(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        themeBtn.setOnClickListener(v -> setTheme(!nightTheme));
-        h.addView(themeBtn);
+        screenTitleTv = tv(TAB_LABELS[currentTab], 30, cText, true);
+        screenTitleTv.setGravity(Gravity.CENTER);
+        screenTitleTv.setLayoutParams(lpMargin(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8, 2));
+        h.addView(screenTitleTv);
+        TextView sub = tv("Binance Trading Bot · paper · preços reais", 12, cMuted, false);
+        sub.setGravity(Gravity.CENTER);
+        h.addView(sub);
         return h;
     }
 
@@ -442,6 +433,7 @@ public class MainActivity extends Activity {
 
     private void showTab(int idx) {
         currentTab = idx;
+        if (screenTitleTv != null) screenTitleTv.setText(TAB_LABELS[idx]);
         for (int i = 0; i < 4; i++) {
             if (screens[i] != null) screens[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
             if (navBtns[i] == null) continue;
@@ -461,70 +453,76 @@ public class MainActivity extends Activity {
     }
 
     // ----------------------------------------------------------------- telas
-    private View buildHome(String keepStart, String keepTarget, String keepLoss) {
-        LinearLayout col = new LinearLayout(this);
+    private LinearLayout metricCard(String icon, String title) {
+        LinearLayout c = card();
+        c.addView(tv(icon + "  " + title, 14, cMuted, true));
+        return c;
+    }
 
-        LinearLayout hero = card();
-        TextView heroLabel = tv("EQUITY PAPER", 12, cMuted, true);
-        heroLabel.setLetterSpacing(0.18f);
-        hero.addView(heroLabel);
-        equityTv = tv("—", 34, cText, true);
-        hero.addView(equityTv);
-        pnlTv = tv("", 16, cMuted, true);
-        hero.addView(pnlTv);
-        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progressBar.setMax(100);
-        progressBar.setProgressTintList(ColorStateList.valueOf(cEmerald));
-        progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(cBorder));
-        progressBar.setLayoutParams(lpMargin(ViewGroup.LayoutParams.MATCH_PARENT, dp(10), 12, 8));
-        hero.addView(progressBar);
-        metaTv = tv("", 14, cMuted, false);
-        hero.addView(metaTv);
-        col.addView(hero);
-
-        LinearLayout chartCard = card();
-        chartCard.addView(cardTitle("Gráfico ao vivo · BTC/USDT"));
-        miniChart = new ChartView();
-        miniChart.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
-        chartCard.addView(miniChart);
-        chartCard.addView(tv("Equity paper (esmeralda) · preço BTC (platina tracejado)",
-                12, cMuted, false));
-        col.addView(chartCard);
-
-        LinearLayout now = card();
-        now.addView(cardTitle("Operação (paper)"));
-        statusHome = tv("", 15, cText, false);
-        now.addView(statusHome);
-        btnToggleHome = primaryButton(running ? "PAUSAR" : "INICIAR OPERAÇÃO");
-        btnToggleHome.setTextSize(20);
-        btnToggleHome.setPadding(dp(16), dp(18), dp(16), dp(18));
-        btnToggleHome.setOnClickListener(v -> toggle());
-        now.addView(btnToggleHome);
+    private LinearLayout ligarPararRow(Button[] out) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        btnPauseHome = secondaryButton("PAUSAR");
-        btnPauseHome.setOnClickListener(v -> { if (running) toggle(); });
-        Button killHome = dangerButton("Parar e liquidar");
-        killHome.setOnClickListener(v -> stopBot("Parado: posição paper liquidada."));
-        for (Button b : new Button[]{btnPauseHome, killHome}) {
+        Button ligar = primaryButton(running ? "● Ligado" : "▶ Ligar");
+        ligar.setOnClickListener(v -> { if (!running) toggle(); });
+        Button parar = secondaryButton("◌ Parar");
+        parar.setOnClickListener(v -> { if (running) toggle(); });
+        for (Button b : new Button[]{ligar, parar}) {
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             bp.leftMargin = dp(3); bp.rightMargin = dp(3);
             b.setLayoutParams(bp);
             row.addView(b);
         }
-        now.addView(row);
-        col.addView(now);
+        if (out != null) { out[0] = ligar; out[1] = parar; }
+        return row;
+    }
 
-        col.addView(buildApiCard());
-        col.addView(buildConfigCard(keepStart, keepTarget, keepLoss));
+    private View buildHome(String keepStart, String keepTarget, String keepLoss) {
+        LinearLayout col = new LinearLayout(this);
 
-        LinearLayout brain = card();
-        brain.addView(cardTitle("Cérebro do bot"));
-        signalHome = tv("", 15, cText, false);
-        brain.addView(signalHome);
-        col.addView(brain);
+        LinearLayout pat = metricCard("▣", "Patrimônio");
+        patrimonioTv = tv("—", 30, cText, true);
+        pat.addView(patrimonioTv);
+        pnlTv = tv("", 15, cMuted, true);
+        pat.addView(pnlTv);
+        col.addView(pat);
 
+        LinearLayout arr = metricCard("➤", "Arrancada");
+        arrancadaTv = tv("", 24, cText, true);
+        arr.addView(arrancadaTv);
+        statusHome = tv("", 13.5f, cMuted, false);
+        arr.addView(statusHome);
+        col.addView(arr);
+
+        LinearLayout obj = metricCard("◎", "Objetivo");
+        objetivoTv = tv("", 24, cText, true);
+        obj.addView(objetivoTv);
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgressTintList(ColorStateList.valueOf(cEmerald));
+        progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(cBorder));
+        progressBar.setLayoutParams(lpMargin(ViewGroup.LayoutParams.MATCH_PARENT, dp(10), 12, 8));
+        obj.addView(progressBar);
+        metaTv = tv("", 13.5f, cMuted, false);
+        obj.addView(metaTv);
+        col.addView(obj);
+
+        LinearLayout prog = card();
+        prog.addView(cardTitle("Progresso"));
+        progressoTv = tv("", 14, cText, false);
+        prog.addView(progressoTv);
+        Button[] lp = new Button[2];
+        prog.addView(ligarPararRow(lp));
+        btnToggleHome = lp[0]; btnPauseHome = lp[1];
+        Button iniciar = primaryButton("INICIAR OPERAÇÃO");
+        iniciar.setTextSize(18);
+        iniciar.setOnClickListener(v -> { if (!running) toggle(); });
+        prog.addView(iniciar);
+        col.addView(prog);
+
+        // Compatibilidade com refresh(): equity/sinal ocultos reutilizam os cards.
+        equityTv = patrimonioTv;
+        signalHome = progressoTv;
         return screen(col);
     }
 
@@ -543,14 +541,13 @@ public class MainActivity extends Activity {
         Button apply = primaryButton("Aplicar e reiniciar paper");
         apply.setOnClickListener(v -> applyConfig());
         cfg.addView(apply);
-        cfg.addView(tv("Valores configuráveis e salvos. Aplicar reinicia a "
-                + "simulação a partir da arrancada.", 13, cMuted, false));
+        cfg.addView(tv("Aplicar reinicia a simulação a partir da arrancada.", 13, cMuted, false));
         return cfg;
     }
 
     private View buildApiCard() {
         LinearLayout api = card();
-        api.addView(cardTitle("API Binance — Spot, sem saque"));
+        api.addView(cardTitle("API somente leitura"));
         apiHintTv = tv("", 13, cMuted, false);
         api.addView(apiHintTv);
         api.addView(label("API Key (Spot, sem permissão de saque)"));
@@ -565,39 +562,51 @@ public class MainActivity extends Activity {
         Button wipe = dangerButton("Apagar chaves salvas");
         wipe.setOnClickListener(v -> deleteSavedKeys());
         api.addView(wipe);
-        api.addView(tv("Opcional para operar em paper. O teste faz apenas uma leitura "
-                + "assinada da conta: nenhuma ordem real é enviada. Nunca informe "
-                + "login/senha da Binance. Key e secret são criptografados com "
-                + "AES/GCM (Android Keystore); o secret salvo nunca aparece na tela.",
+        api.addView(tv("Somente leitura assinada da conta: nenhuma ordem real é enviada. "
+                + "Nunca informe login/senha da Binance. Key e secret criptografados "
+                + "com AES/GCM (Android Keystore); o secret nunca aparece na tela.",
                 13, cMuted, false));
         return api;
     }
 
     private View buildChartScreen() {
         LinearLayout col = new LinearLayout(this);
-
         LinearLayout chartCard = card();
-        chartCard.addView(cardTitle("Equity × preço (ao vivo)"));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = tv("Gráfico ao vivo", 16, cText, true);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(t);
+        String[][] frames = {{"1H", "1m"}, {"24H", "15m"}, {"7D", "1h"}, {"30D", "4h"}};
+        for (String[] f : frames) {
+            Button chip = secondaryButton(f[0]);
+            chip.setTextSize(11);
+            chip.setPadding(dp(8), dp(4), dp(8), dp(4));
+            chip.setLayoutParams(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            chip.setOnClickListener(v -> { klineInterval = f[1]; tick(); });
+            head.addView(chip);
+        }
+        chartCard.addView(head);
         chart = new ChartView();
-        chart.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+        chart.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(240)));
         chartCard.addView(chart);
-        chartCard.addView(tv("Equity paper em esmeralda (vermelho se abaixo da arrancada); "
-                + "preço do BTC/USDT em platina tracejado. Escalas independentes.",
-                12, cMuted, false));
+        miniChart = chart;
+        statsTv = tv("Aguardando dados reais de mercado…", 13.5f, cMuted, false);
+        chartCard.addView(statsTv);
         col.addView(chartCard);
 
-        LinearLayout stats = card();
-        stats.addView(cardTitle("Indicadores"));
-        statsTv = tv("Aguardando dados reais de mercado…", 15, cText, false);
-        stats.addView(statsTv);
-        col.addView(stats);
-
-        LinearLayout brain = card();
-        brain.addView(cardTitle("Sinal e decisão explicável"));
-        signalFull = tv("", 15, cText, false);
-        brain.addView(signalFull);
-        col.addView(brain);
-
+        LinearLayout sinal = card();
+        sinal.addView(cardTitle("Sinal"));
+        sinalTv = tv("", 16, cText, true);
+        sinal.addView(sinalTv);
+        signalFull = tv("", 13.5f, cMuted, false);
+        sinal.addView(signalFull);
+        Button[] lp = new Button[2];
+        sinal.addView(ligarPararRow(lp));
+        col.addView(sinal);
         return screen(col);
     }
 
@@ -605,48 +614,83 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
 
         LinearLayout control = card();
-        control.addView(cardTitle("Controle do bot (paper)"));
-        operStatus = tv("", 15, cText, false);
-        control.addView(operStatus);
-        btnToggle = primaryButton(running ? "PAUSAR" : "INICIAR OPERAÇÃO");
-        btnToggle.setTextSize(20);
-        btnToggle.setPadding(dp(16), dp(18), dp(16), dp(18));
-        btnToggle.setOnClickListener(v -> toggle());
-        control.addView(btnToggle);
-        btnPause = secondaryButton("PAUSAR");
-        btnPause.setOnClickListener(v -> { if (running) toggle(); });
-        control.addView(btnPause);
-        Button kill = dangerButton("Kill switch — parar e liquidar paper");
-        kill.setOnClickListener(v -> stopBot("Kill switch acionado: posição paper liquidada."));
+        control.addView(cardTitle("Controle do Bot"));
+        controleTv = tv("", 15, cText, false);
+        control.addView(controleTv);
+        operStatus = controleTv;
+        Button[] lp = new Button[2];
+        control.addView(ligarPararRow(lp));
+        btnToggle = lp[0]; btnPause = lp[1];
+        Button kill = dangerButton("Parar e liquidar paper");
+        kill.setOnClickListener(v -> stopBot("Parado: posição paper liquidada."));
         control.addView(kill);
         col.addView(control);
 
+        LinearLayout risco = card();
+        risco.addView(cardTitle("Risco"));
+        riscoTv = tv("", 14, cText, false);
+        risco.addView(riscoTv);
+        riscoBar = new SeekBar(this);
+        riscoBar.setMax(95);
+        riscoBar.setProgress((int) Math.round((riskPct - 0.5) * 10));
+        riscoBar.setProgressTintList(ColorStateList.valueOf(cEmerald));
+        riscoBar.setThumbTintList(ColorStateList.valueOf(cEmerald));
+        riscoBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                riskPct = 0.5 + p / 10.0;
+                prefs.edit().putFloat("risk_pct", (float) riskPct).apply();
+                refresh(lastNote);
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        risco.addView(riscoBar);
+        risco.addView(tv("Risco por operação sobre o patrimônio; define o tamanho "
+                + "da posição paper junto com o stop.", 12.5f, cMuted, false));
+        col.addView(risco);
+
+        LinearLayout stops = card();
+        stops.addView(cardTitle("Stop Loss / Take Profit"));
+        stops.addView(label("Stop Loss (% da entrada)"));
+        inStop = input(trimNum(stopPct), "Ex.: 1.5", true, false);
+        stops.addView(inStop);
+        stops.addView(label("Take Profit (% da entrada)"));
+        inTp = input(trimNum(tpPct), "Ex.: 3", true, false);
+        stops.addView(inTp);
+        Button applyStops = primaryButton("Aplicar stop / take profit");
+        applyStops.setOnClickListener(v -> applyStops());
+        stops.addView(applyStops);
+        col.addView(stops);
+
         LinearLayout pos = card();
         pos.addView(cardTitle("Posição paper"));
-        posTv = tv("", 15, cText, false);
+        posTv = tv("", 14, cText, false);
         pos.addView(posTv);
         col.addView(pos);
 
-        LinearLayout rules = card();
-        rules.addView(cardTitle("Como o bot decide"));
-        rules.addView(tv(
-                "• O bot compra/vende sozinho, somente em paper (simulação).\n"
-                + "• Compra com score ≥ 30; vende com score ≤ −20, stop de −1,5% "
-                + "ou realização de +3% na posição.\n"
-                + "• Travas: para ao atingir o objetivo, a perda máxima ou "
-                + "drawdown de 10% do pico.\n"
-                + "• Taxa simulada de 0,1% por operação. Sem alavancagem e "
-                + "sem ordem manual: não há botão de compra/venda.",
-                14, cMuted, false));
-        col.addView(rules);
+        col.addView(buildConfigCard(null, null, null));
 
         LinearLayout logCard = card();
         logCard.addView(cardTitle("Histórico"));
         logView = tv("", 13, cMuted, false);
         logCard.addView(logView);
         col.addView(logCard);
-
         return screen(col);
+    }
+
+    private void applyStops() {
+        Double st = parseOrNull(inStop);
+        Double tp = parseOrNull(inTp);
+        if (st == null || tp == null || st <= 0 || st > 50 || tp <= 0 || tp > 200) {
+            log("Stop/take profit inválidos.");
+            refresh("Stop/take profit inválidos — nada alterado.");
+            return;
+        }
+        stopPct = st; tpPct = tp;
+        prefs.edit().putFloat("stop_pct", (float) stopPct)
+                .putFloat("tp_pct", (float) tpPct).apply();
+        log("Stop " + fmt(stopPct) + "% · take profit " + fmt(tpPct) + "% aplicados.");
+        refresh(lastNote);
     }
 
     private View buildSettings() {
@@ -661,29 +705,34 @@ public class MainActivity extends Activity {
         for (Button b : new Button[]{nightBtn, dayBtn}) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            p.leftMargin = dp(3);
-            p.rightMargin = dp(3);
+            p.leftMargin = dp(3); p.rightMargin = dp(3);
             b.setLayoutParams(p);
         }
         nightBtn.setOnClickListener(v -> setTheme(true));
         dayBtn.setOnClickListener(v -> setTheme(false));
-        seg.addView(nightBtn);
-        seg.addView(dayBtn);
+        seg.addView(nightBtn); seg.addView(dayBtn);
         theme.addView(seg);
-        theme.addView(tv("Noite: grafite escuro. Dia: branco pérola. "
-                + "A escolha fica salva no aparelho.", 13, cMuted, false));
+        theme.addView(tv(nightTheme ? "Noite: grafite/esmeralda." : "Dia: branco pérola/esmeralda.",
+                13, cMuted, false));
         col.addView(theme);
+
+        col.addView(buildApiCard());
 
         LinearLayout safety = card();
         safety.addView(cardTitle("Segurança"));
         safety.addView(tv(
                 "• Somente paper: nenhuma ordem real é enviada.\n"
+                + "• API somente leitura, chave Spot sem saque.\n"
                 + "• Sem alavancagem e sem ordem manual.\n"
-                + "• Preços reais públicos; resultados simulados não são reais.\n"
-                + "• Use chave Spot sem saque. Revogue a chave se desconfiar de vazamento.",
+                + "• Preços reais públicos; resultados simulados não são reais.",
                 14, cMuted, false));
         col.addView(safety);
 
+        LinearLayout ver = card();
+        ver.addView(cardTitle("Versão do App"));
+        versaoTv = tv("Binance Trading Bot · layout Início/Gráfico/Operar/Ajustes", 14, cMuted, false);
+        ver.addView(versaoTv);
+        col.addView(ver);
         return screen(col);
     }
 
@@ -717,15 +766,38 @@ public class MainActivity extends Activity {
                 + " USDT\n" + fmt(prog) + "% do caminho · faltam "
                 + fmt(Math.max(0, target - eq)) + " USDT");
 
-        statusHome.setText("BTC/USDT: " + (hasData ? fmt(lastPrice) + " USDT" : "aguardando dados…")
+        if (arrancadaTv != null) arrancadaTv.setText(fmt(startBal) + " USDT");
+        if (objetivoTv != null) objetivoTv.setText(fmt(target) + " USDT");
+        if (progressoTv != null) {
+            double winRate = tradesCount > 0 ? winsCount * 100.0 / tradesCount : 0;
+            progressoTv.setText(fmt(prog) + "% concluído · faltam "
+                    + fmt(Math.max(0, target - eq)) + " USDT"
+                    + "\nOperações da sessão: " + tradesCount
+                    + " · acertos: " + winsCount + " (" + fmt(winRate) + "%)"
+                    + "\nBot: " + (running ? "ATIVO (paper)" : "parado")
+                    + " · Posição: " + (inPosition ? "comprado" : "sem posição"));
+        }
+        if (controleTv != null) controleTv.setText("Bot: " + (running ? "ATIVO" : "inativo")
+                + " (paper)\n" + note);
+        if (riscoTv != null) {
+            String nivel = riskPct < 1.5 ? "Baixo" : (riskPct <= 4 ? "Moderado" : "Alto");
+            riscoTv.setText("Risco: " + nivel + " (" + fmt(riskPct) + "%)");
+        }
+        statusHome.setText("Ganho da sessão: " + (pnl >= 0 ? "+" : "") + fmt(pnl) + " USDT"
+                + "\nBTC/USDT: " + (hasData ? fmt(lastPrice) + " USDT" : "aguardando dados…")
                 + "\nBot: " + (running ? "ligado (paper)" : "parado")
                 + "\nPosição: " + (inPosition ? "comprado (paper)" : "sem posição")
                 + "\n" + note);
 
-        String signalText = signalAction + " · score " + (signalScore > 0 ? "+" : "") + signalScore
-                + "\n" + signalReasons;
-        signalHome.setText(signalText);
-        signalFull.setText(signalText);
+        int confianca = (int) Math.round(Math.min(100, Math.abs(signalScore) / 90.0 * 100));
+        String tendencia = ema9 > ema21 && lastPrice > ema50 ? "Alta"
+                : (ema9 < ema21 && lastPrice < ema50 ? "Baixa" : "Lateral");
+        if (sinalTv != null) sinalTv.setText(signalAction
+                + "\nConfiança: " + confianca + "% · Tendência: " + tendencia
+                + "\nRSI: " + fmt(rsiVal) + " · MACD: " + fmt(macdVal)
+                + (macdVal >= 0 ? " (alta)" : " (baixa)"));
+        signalFull.setText("score " + (signalScore > 0 ? "+" : "") + signalScore
+                + "\n" + signalReasons);
 
         if (hasData) {
             double dd = peak > 0 ? Math.max(0, (peak - eq) / peak * 100) : 0;
@@ -753,9 +825,8 @@ public class MainActivity extends Activity {
 
         operStatus.setText((running ? "Bot ligado — operando somente em paper."
                 : "Bot parado.") + "\n" + note);
-        String toggleText = running ? "PAUSAR" : "INICIAR OPERAÇÃO";
-        btnToggle.setText(toggleText);
-        btnToggleHome.setText(toggleText);
+        if (btnToggle != null) btnToggle.setText(running ? "● Ligado" : "▶ Ligar");
+        if (btnToggleHome != null) btnToggleHome.setText(running ? "● Ligado" : "▶ Ligar");
         if (btnPauseHome != null) {
             btnPauseHome.setEnabled(running);
             btnPauseHome.setAlpha(running ? 1f : 0.45f);
@@ -838,7 +909,7 @@ public class MainActivity extends Activity {
         fetching = true;
         io.execute(() -> {
             try {
-                String body = httpGet(KL, null);
+                String body = httpGet(klinesUrl(), null);
                 JSONArray arr = new JSONArray(body);
                 List<Double> closes = new ArrayList<>();
                 for (int i = 0; i < arr.length(); i++) {
@@ -880,6 +951,7 @@ public class MainActivity extends Activity {
         ema21 = ema(c, 21);
         ema50 = ema(c, 50);
         rsiVal = rsi(c, 14);
+        macdVal = ema(c, 12) - ema(c, 26);
         support = Double.MAX_VALUE;
         resistance = 0;
         for (int i = Math.max(0, c.size() - 60); i < c.size(); i++) {
@@ -925,13 +997,19 @@ public class MainActivity extends Activity {
             } else if (peak > 0 && eq <= peak * 0.90) {
                 stopBot("Trava de drawdown (10% do pico) acionada. Bot parou.");
             } else if (!inPosition && score >= 30) {
-                qty = cash * 0.98 * 0.999 / lastPrice; // 98% do caixa, taxa simulada 0,1%
+                double spend = Math.min(cash * 0.98,
+                        equity() * (riskPct / Math.max(0.1, stopPct)));
+                spend = Math.max(0, spend);
+                qty = spend * 0.999 / lastPrice; // taxa simulada 0,1%
                 entry = lastPrice;
-                cash = cash * 0.02;
+                cash -= spend;
+                tradesCount++;
                 inPosition = true;
                 log("COMPRA paper @ " + fmt(lastPrice) + " USDT (score " + score + ")");
             } else if (inPosition && (score <= -20
-                    || lastPrice <= entry * 0.985 || lastPrice >= entry * 1.03)) {
+                    || lastPrice <= entry * (1 - stopPct / 100)
+                    || lastPrice >= entry * (1 + tpPct / 100))) {
+                if (lastPrice > entry) winsCount++;
                 cash += qty * lastPrice * 0.999;
                 qty = 0;
                 inPosition = false;

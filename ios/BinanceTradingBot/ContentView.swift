@@ -70,7 +70,6 @@ struct ContentView: View {
     @State private var apiSecretInput = ""
     @State private var hasSavedKey = !Keychain.load(account: "apiKey").isEmpty
     @State private var hasSavedSecret = !Keychain.load(account: "apiSecret").isEmpty
-    @State private var chartMetric = "patrimonio"
 
     private var isDark: Bool { themeMode != "dia" }
     private var palette: Palette { Palette(dark: isDark) }
@@ -96,13 +95,26 @@ struct ContentView: View {
                                        @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) { content() }
+                VStack(spacing: 16) {
+                    VStack(spacing: 6) {
+                        Image("Logo").resizable().scaledToFill()
+                            .frame(width: 64, height: 64)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(palette.cardStroke, lineWidth: 1.2))
+                            .shadow(color: palette.shadow, radius: 8, x: 0, y: 5)
+                        Text(title).font(.system(size: 30, weight: .bold))
+                        Text("Binance Trading Bot · paper · preços reais")
+                            .font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    content()
+                }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
             }
             .background(palette.background.ignoresSafeArea())
             .foregroundStyle(palette.text)
             .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 
@@ -114,166 +126,60 @@ struct ContentView: View {
 
     private var inicioTab: some View {
         screen("Início") {
-            headerCard
-            summaryCard
-            miniChartCard
-            controlsCard
-            apiCard
-            configCard
-            signalSummaryCard
-        }
-    }
-
-    private var headerCard: some View {
-        card {
-            HStack(spacing: 14) {
-                Image("Logo")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 64, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(palette.cardStroke, lineWidth: 1))
-                    .shadow(color: palette.shadow, radius: 8, x: 0, y: 5)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Binance Trading Bot")
-                        .font(.title3.bold())
-                    Text("Trader sênior · confluência e gestão de risco")
-                        .font(.caption).foregroundStyle(palette.secondary)
-                    paperBadge
-                }
-                Spacer()
-                Button {
-                    themeMode = isDark ? "dia" : "noite"
-                } label: {
-                    Image(systemName: isDark ? "sun.max.fill" : "moon.fill")
-                        .font(.title3)
-                        .foregroundStyle(palette.platinum)
-                        .padding(10)
-                        .background(Circle().fill(palette.fieldFill))
-                        .overlay(Circle().stroke(palette.platinum.opacity(0.4), lineWidth: 1))
-                }
-                .accessibilityLabel(isDark ? "Mudar para tema Dia" : "Mudar para tema Noite")
+            metricCard(icon: "wallet.pass.fill", title: "Patrimônio") {
+                Text(money(bot.equity)).font(.system(size: 32, weight: .bold))
+                Text("\(bot.pnlPct >= 0 ? "↑ +" : "↓ ")\(String(format: "%.2f", bot.pnlPct))% · PnL \(bot.pnl >= 0 ? "+" : "")\(money(bot.pnl))")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
             }
-        }
-    }
-
-    private var paperBadge: some View {
-        Text("PAPER · sem ordem real")
-            .font(.caption2.bold())
-            .foregroundStyle(palette.emerald)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(palette.emerald.opacity(0.14)))
-            .overlay(Capsule().stroke(palette.emerald.opacity(0.45), lineWidth: 1))
-    }
-
-    private var summaryCard: some View {
-        card {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(bot.status).font(.headline)
-                    Spacer()
-                    Circle()
-                        .fill(bot.running ? palette.emerald : palette.platinum)
-                        .frame(width: 10, height: 10)
-                        .shadow(color: bot.running ? palette.emerald : .clear, radius: 6)
-                }
-                HStack(alignment: .top, spacing: 12) {
-                    metric("Patrimônio", money(bot.equity))
-                    metric("PnL", "\(bot.pnl >= 0 ? "+" : "")\(money(bot.pnl))",
-                           color: bot.pnl >= 0 ? palette.emerald : palette.danger)
-                    metric("PnL %", "\(bot.pnlPct >= 0 ? "+" : "")\(String(format: "%.2f", bot.pnlPct))%",
-                           color: bot.pnl >= 0 ? palette.emerald : palette.danger)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Progresso rumo à meta").font(.caption)
-                            .foregroundStyle(palette.secondary)
-                        Spacer()
-                        Text("\(String(format: "%.1f", bot.progressPct))% de \(money(bot.targetEquity))")
-                            .font(.caption.bold()).foregroundStyle(palette.emerald)
-                    }
-                    progressBar(fraction: bot.progressPct / 100)
-                    Text("Arrancada \(money(bot.startingBalance)) → objetivo \(money(bot.targetEquity))")
-                        .font(.caption).foregroundStyle(palette.secondary)
-                }
-            }
-        }
-    }
-
-    private var miniChartCard: some View {
-        card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Gráfico ao vivo · \(bot.symbol)").font(.headline)
-                    Spacer()
-                    paperBadge
-                }
-                if bot.points.count > 1 {
-                    Chart(bot.points) { point in
-                        AreaMark(x: .value("Hora", point.date),
-                                 y: .value("Patrimônio", point.equity))
-                        .foregroundStyle(LinearGradient(
-                            colors: [palette.emerald.opacity(0.35), palette.emerald.opacity(0.02)],
-                            startPoint: .top, endPoint: .bottom))
-                        .interpolationMethod(.catmullRom)
-                        LineMark(x: .value("Hora", point.date),
-                                 y: .value("Patrimônio", point.equity))
-                        .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
-                        .interpolationMethod(.catmullRom)
-                    }
-                    .frame(height: 150)
-                } else {
-                    Text(bot.price > 0
-                         ? "Preço real: \(money(bot.price)). Toque em INICIAR OPERAÇÃO para ver a curva ao vivo."
-                         : "Aguardando preço real da Binance… Toque em INICIAR OPERAÇÃO para operar em paper.")
-                        .font(.caption).foregroundStyle(palette.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .center)
-                        .multilineTextAlignment(.center)
-                }
-            }
-        }
-    }
-
-    private var controlsCard: some View {
-        card {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Operação (paper)").font(.headline)
-                primaryButton(bot.running ? "PAUSAR" : "INICIAR OPERAÇÃO",
-                              icon: bot.running ? "pause.fill" : "play.fill") {
-                    bot.running ? bot.stop() : bot.start()
-                }
-                HStack(spacing: 12) {
-                    secondaryButton("PAUSAR", icon: "pause.fill") { bot.stop() }
-                    dangerButton("Parar e liquidar", icon: "power") { bot.killSwitch() }
-                }
-                Text("O bot compra e vende sozinho, somente em simulação (paper), com preços reais públicos da Binance. Nenhuma ordem real é enviada.")
+            metricCard(icon: "paperplane.fill", title: "Arrancada") {
+                Text(money(bot.startingBalance)).font(.title.bold())
+                Text("Ganho da sessão: \(bot.pnl >= 0 ? "+" : "")\(money(bot.pnl)) · \(bot.running ? "Bot ATIVO (paper)" : "Bot parado")")
                     .font(.caption).foregroundStyle(palette.secondary)
             }
+            metricCard(icon: "target", title: "Objetivo") {
+                Text(money(bot.targetEquity)).font(.title.bold())
+                progressBar(fraction: bot.progressPct / 100)
+                Text("\(String(format: "%.0f", bot.progressPct))% · Faltam \(money(max(0, bot.targetEquity - bot.equity)))")
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Progresso").font(.headline)
+                    HStack(alignment: .top, spacing: 12) {
+                        metric("Operações", "\(bot.tradesCount)")
+                        metric("Acertos", "\(bot.winsCount) (\(String(format: "%.0f", bot.winRatePct))%)")
+                        metric("Posição", bot.hasPosition ? "Comprado" : "Sem posição")
+                    }
+                    ligarPararRow
+                    primaryButton(bot.running ? "PAUSAR" : "INICIAR OPERAÇÃO",
+                                  icon: bot.running ? "pause.fill" : "play.fill") {
+                        bot.running ? bot.stop() : bot.start()
+                    }
+                }
+            }
         }
     }
 
-    private var signalSummaryCard: some View {
+    private func metricCard<Content: View>(icon: String, title: String,
+                                           @ViewBuilder content: () -> Content) -> some View {
         card {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Decisão atual · \(bot.symbol)").font(.headline)
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(bot.signal)
-                        .font(.title2.bold())
-                        .foregroundStyle(signalColor)
-                    Text("score \(Int(bot.score))")
-                        .font(.subheadline).foregroundStyle(palette.secondary)
-                    Spacer()
-                    Text(bot.price > 0 ? money(bot.price) : "sem preço ainda")
-                        .font(.subheadline.bold())
+                HStack(spacing: 8) {
+                    Image(systemName: icon).foregroundStyle(palette.emerald)
+                    Text(title).font(.subheadline.bold()).foregroundStyle(palette.secondary)
                 }
-                if let first = bot.reasons.first {
-                    Text(first).font(.caption).foregroundStyle(palette.secondary)
-                }
-                Text("API e valores editáveis ficam na primeira tela (Início).")
-                    .font(.caption).foregroundStyle(palette.secondary)
+                content()
             }
+        }
+    }
+
+    private var ligarPararRow: some View {
+        HStack(spacing: 12) {
+            primaryButton(bot.running ? "● Ligado" : "▶ Ligar", icon: "play.fill") {
+                if !bot.running { bot.start() }
+            }
+            secondaryButton("Parar", icon: "stop.circle") { bot.stop() }
         }
     }
 
@@ -284,91 +190,62 @@ struct ContentView: View {
             card {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(bot.symbol).font(.headline)
-                            Text(bot.price > 0 ? money(bot.price) : "Aguardando preço real…")
-                                .font(.title3.bold())
-                                .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
-                        }
+                        Text("Gráfico ao vivo").font(.headline)
                         Spacer()
-                        paperBadge
+                        ForEach([("1H", "1m"), ("24H", "15m"), ("7D", "1h"), ("30D", "4h")], id: \.0) { label, interval in
+                            Button(label) {
+                                bot.klineInterval = interval
+                                Task { await bot.tick() }
+                            }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(Capsule().fill(bot.klineInterval == interval
+                                ? palette.emerald.opacity(0.25) : palette.fieldFill))
+                            .foregroundStyle(bot.klineInterval == interval ? palette.emerald : palette.secondary)
+                        }
                     }
-                    Picker("Métrica", selection: $chartMetric) {
-                        Text("Patrimônio").tag("patrimonio")
-                        Text("Preço").tag("preco")
-                    }
-                    .pickerStyle(.segmented)
-
+                    Text("\(bot.symbol) · \(bot.price > 0 ? money(bot.price) : "aguardando preço real…")")
+                        .font(.caption).foregroundStyle(palette.secondary)
                     if bot.points.count > 1 {
                         Chart(bot.points) { point in
                             AreaMark(x: .value("Hora", point.date),
-                                     y: .value(chartMetric == "preco" ? "Preço" : "Patrimônio",
-                                               chartMetric == "preco" ? point.price : point.equity))
+                                     y: .value("Patrimônio", point.equity))
                             .foregroundStyle(LinearGradient(
                                 colors: [palette.emerald.opacity(0.35), palette.emerald.opacity(0.02)],
                                 startPoint: .top, endPoint: .bottom))
                             .interpolationMethod(.catmullRom)
                             LineMark(x: .value("Hora", point.date),
-                                     y: .value(chartMetric == "preco" ? "Preço" : "Patrimônio",
-                                               chartMetric == "preco" ? point.price : point.equity))
+                                     y: .value("Patrimônio", point.equity))
                             .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
                             .lineStyle(StrokeStyle(lineWidth: 2.5))
                             .interpolationMethod(.catmullRom)
                             if let last = bot.points.last {
                                 PointMark(x: .value("Hora", last.date),
-                                          y: .value(chartMetric == "preco" ? "Preço" : "Patrimônio",
-                                                    chartMetric == "preco" ? last.price : last.equity))
-                                .foregroundStyle(bot.pnl >= 0 ? palette.emerald : palette.danger)
-                                .symbolSize(90)
+                                          y: .value("Patrimônio", last.equity))
+                                .foregroundStyle(palette.emerald).symbolSize(90)
                             }
                         }
                         .frame(height: 230)
-                        .chartXAxis {
-                            AxisMarks(values: .automatic(desiredCount: 4)) {
-                                AxisGridLine()
-                                AxisTick()
-                                AxisValueLabel()
-                            }
-                        }
-                        .chartYAxis {
-                            AxisMarks(position: .leading) {
-                                AxisGridLine()
-                                AxisTick()
-                                AxisValueLabel()
-                            }
-                        }
                     } else {
-                        VStack(spacing: 8) {
-                            Image(systemName: "chart.line.uptrend.xyaxis")
-                                .font(.largeTitle).foregroundStyle(palette.platinum)
-                            Text("Ligue o bot na aba Início para ver a curva ao vivo, com dados reais de mercado.")
-                                .font(.caption).foregroundStyle(palette.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 230)
+                        Text("Toque em Ligar para ver a curva ao vivo com dados reais da Binance.")
+                            .font(.caption).foregroundStyle(palette.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
+                            .multilineTextAlignment(.center)
                     }
                 }
             }
             card {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Resumo da sessão").font(.headline)
-                    HStack(alignment: .top, spacing: 12) {
-                        metric("Patrimônio", money(bot.equity))
-                        metric("PnL", "\(bot.pnl >= 0 ? "+" : "")\(money(bot.pnl))",
-                               color: bot.pnl >= 0 ? palette.emerald : palette.danger)
-                        metric("% da meta", "\(String(format: "%.1f", bot.progressPct))%",
-                               color: palette.emerald)
+                    Text("Sinal").font(.headline)
+                    Text(bot.signal).font(.title2.bold()).foregroundStyle(signalColor)
+                    Text("Confiança: \(String(format: "%.0f", bot.confidencePct))% · Tendência: \(bot.trendLabel)")
+                        .font(.subheadline)
+                    Text("RSI: \(String(format: "%.1f", bot.rsiValue)) · MACD: \(String(format: "%.2f", bot.macdValue)) (\(bot.macdValue >= 0 ? "alta" : "baixa"))")
+                        .font(.subheadline).foregroundStyle(palette.secondary)
+                    ForEach(Array(bot.reasons.enumerated()), id: \.offset) { _, reason in
+                        Text("• \(reason)").font(.caption).foregroundStyle(palette.secondary)
                     }
-                    HStack(alignment: .top, spacing: 12) {
-                        metric("Caixa paper", money(bot.cash))
-                        metric("Posição", bot.hasPosition ? "Comprado" : "Sem posição")
-                        metric("Drawdown", "\(String(format: "%.2f", bot.drawdownPct))%")
-                    }
-                    if let last = bot.lastTick {
-                        Text("Última leitura de mercado: \(last.formatted(date: .omitted, time: .standard))")
-                            .font(.caption).foregroundStyle(palette.secondary)
-                    }
+                    ligarPararRow
                 }
             }
         }
@@ -378,35 +255,47 @@ struct ContentView: View {
 
     private var operarTab: some View {
         screen("Operar") {
-            decisionCard
-            positionCard
-            stopsCard
-            controlsCard
-            logCard
-        }
-    }
-
-    private var decisionCard: some View {
-        card {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Cérebro do bot · decisão explicável").font(.headline)
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(bot.signal).font(.title.bold()).foregroundStyle(signalColor)
-                    Text("score \(Int(bot.score))")
-                        .font(.subheadline).foregroundStyle(palette.secondary)
-                }
-                progressBar(fraction: min(1, max(0, (bot.score + 70) / 120)))
-                ForEach(Array(bot.reasons.enumerated()), id: \.offset) { _, reason in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption).foregroundStyle(palette.emerald)
-                            .padding(.top, 2)
-                        Text(reason).font(.subheadline)
+            card {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Controle do Bot").font(.headline)
+                            Text("Bot: \(bot.running ? "ATIVO" : "inativo") (paper)")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { bot.running },
+                            set: { $0 ? bot.start() : bot.stop() }))
+                            .labelsHidden().tint(palette.emerald)
                     }
+                    ligarPararRow
+                    dangerButton("Parar e liquidar paper", icon: "power") { bot.killSwitch() }
                 }
-                Text("Leitura: EMA 9/21/50, RSI 14 e posição entre suporte e resistência (candles de 1 min). Compra paper só com confluência forte (score ≥ 30).")
-                    .font(.caption).foregroundStyle(palette.secondary)
             }
+            card {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Risco").font(.headline)
+                    Text("Risco: \(bot.riskPct < 1.5 ? "Baixo" : (bot.riskPct <= 4 ? "Moderado" : "Alto")) (\(String(format: "%.1f", bot.riskPct))%)")
+                        .font(.subheadline)
+                    Slider(value: $bot.riskPct, in: 0.5...10, step: 0.1)
+                        .tint(palette.emerald)
+                    Text("Define o tamanho da posição paper junto com o stop.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+            card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Stop Loss / Take Profit").font(.headline)
+                    numberField("Stop Loss (% da entrada)", $bot.stopLossPct)
+                    numberField("Take Profit (% da entrada)", $bot.takeProfitPct)
+                    Text("Valores aplicados na próxima avaliação do bot.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+            positionCard
+            configCard
+            logCard
         }
     }
 
@@ -431,36 +320,11 @@ struct ContentView: View {
                         metric("Caixa", money(bot.cash))
                     }
                 } else {
-                    Text("Sem posição no momento. O bot decide sozinho quando comprar em paper — não há ordem manual nem alavancagem neste app.")
+                    Text("Sem posição. O bot decide sozinho quando comprar em paper.")
                         .font(.subheadline).foregroundStyle(palette.secondary)
                     metric("Caixa paper", money(bot.cash))
                 }
             }
-        }
-    }
-
-    private var stopsCard: some View {
-        card {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Stops e travas ativas").font(.headline)
-                stopRow("Stop loss da posição", "−1,5% da entrada")
-                stopRow("Take profit da posição", "+3% da entrada")
-                stopRow("Saída por confluência", "score ≤ −10")
-                stopRow("Trava de perda total", money(bot.maxTotalLoss))
-                stopRow("Drawdown máximo", "\(String(format: "%.1f", bot.maxDrawdownPct))% do pico")
-                stopRow("Meta (para ao atingir)", money(bot.targetEquity))
-                Text("Ao bater meta, perda ou drawdown, o bot vende em paper (se estiver comprado) e para sozinho.")
-                    .font(.caption).foregroundStyle(palette.secondary)
-            }
-        }
-    }
-
-    private func stopRow(_ label: String, _ value: String) -> some View {
-        HStack {
-            Image(systemName: "shield.fill").font(.caption).foregroundStyle(palette.platinum)
-            Text(label).font(.subheadline)
-            Spacer()
-            Text(value).font(.subheadline.bold())
         }
     }
 
@@ -488,22 +352,38 @@ struct ContentView: View {
     private var ajustesTab: some View {
         screen("Ajustes") {
             themeCard
+            apiCard
             safetyCard
+            card {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Versão do App").font(.headline)
+                    Text("Binance Trading Bot · Início/Gráfico/Operar/Ajustes")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
         }
     }
 
     private var themeCard: some View {
         card {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Tema").font(.headline)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tema").font(.headline)
+                        Text(isDark ? "Noite · grafite/esmeralda" : "Dia · branco pérola/esmeralda")
+                            .font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { !isDark },
+                        set: { themeMode = $0 ? "dia" : "noite" }))
+                        .labelsHidden().tint(palette.emerald)
+                }
                 Picker("Tema", selection: $themeMode) {
                     Label("Noite", systemImage: "moon.fill").tag("noite")
                     Label("Dia", systemImage: "sun.max.fill").tag("dia")
                 }
                 .pickerStyle(.segmented)
-                Text(isDark ? "Noite: grafite escuro, platina e esmeralda."
-                            : "Dia: branco pérola, platina e esmeralda.")
-                    .font(.caption).foregroundStyle(palette.secondary)
             }
         }
     }
@@ -529,7 +409,7 @@ struct ContentView: View {
     private var apiCard: some View {
         card {
             VStack(alignment: .leading, spacing: 12) {
-                Text("API Binance (Spot, sem saque)").font(.headline)
+                Text("API somente leitura").font(.headline)
                 Text(hasSavedKey || hasSavedSecret
                      ? "Chave salva no Keychain deste iPhone. Os campos abaixo servem só para trocar a chave."
                      : "Opcional. Sem chave, o bot já opera em paper com preços públicos.")

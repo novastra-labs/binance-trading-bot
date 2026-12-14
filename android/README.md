@@ -11,6 +11,14 @@ sem WebView e sem dependências) do bot.
   valores editáveis), **Gráfico** (indicadores e decisão explicável),
   **Operar** (posição e histórico) e **Ajustes** (tema e segurança).
   Sem tela de apresentação e sem link de repositório no app.
+- **Layout de referência (4 telas):** logo no topo e barra inferior.
+  **Início** com cards Patrimônio, Arrancada, Objetivo e Progresso +
+  Ligar/Parar e INICIAR OPERAÇÃO; **Gráfico** ao vivo (1H/24H/7D/30D)
+  com Sinal, confiança, RSI e MACD + Ligar/Parar; **Operar** com
+  Controle do Bot, Risco (slider), Stop Loss e Take Profit editáveis +
+  Ligar/Parar; **Ajustes** com Tema Noite/Dia, API somente leitura
+  (Key/Secret + testar conexão), Segurança e Versão do App.
+  Valores reais da sessão paper, sem números de apresentação.
 - **Tema Noite/Dia persistente** (SharedPreferences): Noite em grafite escuro,
   Dia em branco pérola; identidade platina + esmeralda, sem dourado.
 - Visual 3D luxuoso: fundo com gradiente, cards arredondados com borda clara
@@ -27,7 +35,7 @@ sem WebView e sem dependências) do bot.
 - **Cérebro do bot explicável**: EMA 9/21/50, RSI (14), suporte/resistência,
   score e os motivos de cada decisão.
 - O bot controla compra/venda **somente em paper** (simulação): compra com
-  score ≥ 30; vende com score ≤ −20, stop de −1,5% ou realização de +3%.
+  score ≥ 30; vende com score ≤ −20, stop/take profit editáveis (padrão −1,5% / +3%).
 - **INICIAR OPERAÇÃO / PAUSAR na primeira tela e kill switch** (para e liquida a posição paper).
 - **Travas**: para ao atingir o objetivo, a perda máxima ou drawdown de
   10% do pico.

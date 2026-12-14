@@ -15,6 +15,10 @@ final class BotEngine: ObservableObject {
     @Published var targetEquity = 200.0
     @Published var maxTotalLoss = 5.0
     @Published var maxDrawdownPct = 10.0
+    @Published var riskPct = 2.5
+    @Published var stopLossPct = 1.5
+    @Published var takeProfitPct = 3.0
+    @Published var klineInterval = "1m"
     @Published var symbol = "BTCUSDT"
 
     // Estado
@@ -28,6 +32,10 @@ final class BotEngine: ObservableObject {
     @Published var points: [EquityPoint] = []
     @Published var log: [String] = []
     @Published var connectionStatus = "Nenhuma chave testada."
+    @Published private(set) var rsiValue = 50.0
+    @Published private(set) var macdValue = 0.0
+    @Published private(set) var tradesCount = 0
+    @Published private(set) var winsCount = 0
 
     /// Posição paper (somente leitura para a interface).
     @Published private(set) var cash = 20.0
@@ -47,6 +55,9 @@ final class BotEngine: ObservableObject {
     }
     var pnl: Double { equity - startingBalance }
     var pnlPct: Double { startingBalance > 0 ? pnl / startingBalance * 100 : 0 }
+    var confidencePct: Double { min(100, abs(score) / 75 * 100) }
+    var trendLabel: String { score >= 20 ? "Alta" : (score <= -20 ? "Baixa" : "Lateral") }
+    var winRatePct: Double { tradesCount > 0 ? Double(winsCount) / Double(tradesCount) * 100 : 0 }
     var progressPct: Double {
         let span = targetEquity - startingBalance
         guard span > 0 else { return 0 }
@@ -63,7 +74,7 @@ final class BotEngine: ObservableObject {
         stop()
         cash = startingBalance; qty = 0; entry = 0
         equity = startingBalance; peak = startingBalance
-        points = []; log = []
+        points = []; log = []; tradesCount = 0; winsCount = 0
         signal = "AGUARDAR"; score = 0
         reasons = ["Toque em INICIAR OPERAÇÃO para começar (paper)."]
         lastTick = nil
@@ -117,6 +128,8 @@ final class BotEngine: ObservableObject {
     private func evaluate(closes: [Double]) {
         let ema9 = ema(closes, 9), ema21 = ema(closes, 21), ema50 = ema(closes, 50)
         let r = rsi(closes, 14)
+        rsiValue = r
+        macdValue = ema(closes, 12) - ema(closes, 26)
         let support = closes.suffix(50).min() ?? price
         let resistance = closes.suffix(50).max() ?? price
         var s = 0.0
@@ -142,25 +155,27 @@ final class BotEngine: ObservableObject {
             } else { signal = "AGUARDAR" }
         } else {
             let change = entry > 0 ? (price / entry - 1) * 100 : 0
-            if change <= -1.5 { signal = "VENDER"; sell(reason: "Stop loss 1,5%") }
-            else if change >= 3 { signal = "VENDER"; sell(reason: "Take profit 3%") }
+            if change <= -stopLossPct { signal = "VENDER"; sell(reason: "Stop loss \(stopLossPct)%") }
+            else if change >= takeProfitPct { signal = "VENDER"; sell(reason: "Take profit \(takeProfitPct)%") }
             else if s <= -10 { signal = "VENDER"; sell(reason: "Confluência colapsou") }
             else { signal = "MANTER" }
         }
     }
 
     private func buy() {
-        let spend = min(cash * 0.95, max(startingBalance, 20))
+        let spend = min(cash * 0.98, equity * (riskPct / max(0.1, stopLossPct)))
         guard spend > 1, price > 0 else { return }
         let fee = spend * 0.001
         qty = (spend - fee) / price
         entry = price
         cash -= spend
+        tradesCount += 1
         log.insert("COMPRA paper \(symbol) a \(fmt(price))", at: 0)
     }
 
     private func sell(reason: String) {
         guard qty > 0, price > 0 else { return }
+        if price > entry { winsCount += 1 }
         let gross = qty * price
         cash += gross * 0.999
         log.insert("VENDA paper \(symbol) a \(fmt(price)) · \(reason)", at: 0)
@@ -182,7 +197,7 @@ final class BotEngine: ObservableObject {
     }
 
     private func fetchCloses() async -> [Double]? {
-        let urlString = "https://data-api.binance.vision/api/v3/klines?symbol=\(symbol)&interval=1m&limit=120"
+        let urlString = "https://data-api.binance.vision/api/v3/klines?symbol=\(symbol)&interval=\(klineInterval)&limit=120"
         guard let url = URL(string: urlString),
               let (data, _) = try? await URLSession.shared.data(from: url),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return nil }

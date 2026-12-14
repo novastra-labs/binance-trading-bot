@@ -6,6 +6,14 @@ Versão iPhone do Binance Trading Bot, com navegação nativa em abas
 sombra e cantos arredondados sobre fundo em gradiente, e a logo
 platina/esmeralda no cabeçalho e como ícone do app (1024×1024).
 
+- **Layout de referência (4 telas):** logo no topo e barra inferior.
+  **Início** com cards Patrimônio, Arrancada, Objetivo e Progresso +
+  Ligar/Parar e INICIAR OPERAÇÃO; **Gráfico** ao vivo (1H/24H/7D/30D)
+  com Sinal, confiança, RSI e MACD + Ligar/Parar; **Operar** com
+  Controle do Bot (toggle), Risco (slider), Stop Loss e Take Profit
+  editáveis + Ligar/Parar; **Ajustes** com Tema Noite/Dia, API somente
+  leitura (Key/Secret + testar conexão), Segurança e Versão do App.
+  Valores reais da sessão paper, sem números de apresentação.
 - **Tema Noite/Dia** persistente (`@AppStorage` + `preferredColorScheme`):
   Noite em grafite escuro, Dia em branco pérola. Troque no botão do
   cabeçalho ou em Ajustes — a escolha fica salva.
